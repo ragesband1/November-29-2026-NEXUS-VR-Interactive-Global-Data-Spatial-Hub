@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEXUS-VR // Interactive Global Data & Spatial Hub</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D Spatial Background -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Inter & Space Grotesk -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Space Grotesk', 'sans-serif'],
+                    },
+                    colors: {
+                        cyber: {
+                            950: '#050814',
+                            900: '#0a0f24',
+                            800: '#111936',
+                            accent: '#00f0ff',
+                            purple: '#9d4edd',
+                            pink: '#ff007f',
+                            emerald: '#10b981'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom 3D & VR Spatial Styles */
+        body {
+            background-color: #050814;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+
+        #webgl-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* Glassmorphism Cards */
+        .spatial-card {
+            background: rgba(17, 25, 54, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(0, 240, 255, 0.18);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45);
+            transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease, box-shadow 0.3s ease;
+            transform-style: preserve-3d;
+        }
+
+        .spatial-card:hover {
+            border-color: rgba(0, 240, 255, 0.5);
+            box-shadow: 0 12px 40px 0 rgba(0, 240, 255, 0.15);
+        }
+
+        /* 3D Spatial Perspective Mode */
+        body.vr-spatial-active #spatial-stage {
+            perspective: 1400px;
+        }
+
+        body.vr-spatial-active .spatial-card {
+            transform: rotateX(var(--tilt-x, 2deg)) rotateY(var(--tilt-y, -2deg)) translateZ(15px);
+        }
+
+        /* Stereoscopic VR Split-Screen Mode */
+        body.vr-stereo-active {
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        #vr-stereo-overlay {
+            display: none;
+        }
+
+        body.vr-stereo-active #vr-stereo-overlay {
+            display: flex;
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: #02040a;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #050814;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e293b;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #00f0ff;
+        }
+
+        /* Pulse Glow Animation */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(0, 240, 255, 0.4); }
+            50% { box-shadow: 0 0 24px rgba(157, 78, 221, 0.7); }
+        }
+        .glow-active {
+            animation: pulseGlow 2.5s infinite;
+        }
+    </style>
+</head>
+<body class="antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- 3D Three.js Particle & Grid Canvas -->
+    <canvas id="webgl-bg"></canvas>
+
+    <!-- Toast Notification Banner (Replaces alert()) -->
+    <div id="toast-box" class="fixed bottom-5 right-5 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-slate-900/95 border border-cyan-400/50 text-cyan-100 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 backdrop-blur-md">
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+            <span id="toast-msg" class="text-sm font-medium">System Ready</span>
+        </div>
+    </div>
+
+    <!-- Stereoscopic VR Headset Split-Screen View (Modal Overlay when VR Headset mode is toggled) -->
+    <div id="vr-stereo-overlay" class="flex-col">
+        <div class="bg-slate-950/90 border-b border-cyan-500/30 px-4 py-2 flex items-center justify-between text-xs">
+            <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">VR STEREOSCOPIC HUD</span>
+                <span class="text-slate-400 hidden sm:inline">Move mouse or tilt device to look around 360° data panels</span>
+            </div>
+            <button onclick="toggleStereoVR(false)" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold transition">
+                Exit VR Headset View
+            </button>
+        </div>
+        <div class="flex-1 grid grid-cols-2 divide-x-2 divide-cyan-500/40 overflow-hidden relative">
+            <!-- Left Eye Viewport -->
+            <div id="vr-left-eye" class="p-4 overflow-y-auto transform scale-95 origin-center"></div>
+            <!-- Right Eye Viewport -->
+            <div id="vr-right-eye" class="p-4 overflow-y-auto transform scale-95 origin-center"></div>
+            <!-- Center Reticle -->
+            <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div class="w-1 h-full bg-cyan-500/20"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Responsive Glassmorphic Navbar -->
+    <header class="sticky top-0 z-40 bg-cyber-950/80 backdrop-blur-xl border-b border-cyan-500/20">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Brand Logo -->
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-400 to-purple-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                        <svg class="w-5 h-5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+                        </svg>
+                    </div>
+                    <span class="font-display font-bold text-lg tracking-wider bg-gradient-to-r from-cyan-300 via-white to-purple-400 bg-clip-text text-transparent">
+                        NEXUS<span class="text-cyan-400">.VR</span>
+                    </span>
+                </div>
+
+                <!-- Desktop Navigation Links -->
+                <nav class="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300">
+                    <a href="#music-module" class="hover:text-cyan-400 transition sfx-hover">Music Revenue</a>
+                    <a href="#hoax-module" class="hover:text-cyan-400 transition sfx-hover">Digital Hoaxes</a>
+                    <a href="#covid-module" class="hover:text-cyan-400 transition sfx-hover">COVID-19 Data</a>
+                    <a href="#law-module" class="hover:text-cyan-400 transition sfx-hover">Laws & Relationships</a>
+                </nav>
+
+                <!-- Interactive Audio, Voice & VR Controls -->
+                <div class="flex items-center gap-2">
+                    <!-- Ambient Music Toggle -->
+                    <button id="btn-music" onclick="toggleAmbientMusic()" title="Toggle Ambient Synth Music"
+                        class="p-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 transition flex items-center gap-1.5 text-xs font-medium">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" />
+                        </svg>
+                        <span class="hidden sm:inline" id="music-label">Music: OFF</span>
+                    </button>
+
+                    <!-- SFX Toggle -->
+                    <button id="btn-sfx" onclick="toggleSFX()" title="Toggle UI Sound Effects"
+                        class="p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 transition flex items-center gap-1.5 text-xs font-medium">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        </svg>
+                        <span class="hidden lg:inline" id="sfx-label">SFX: ON</span>
+                    </button>
+
+                    <!-- 3D Spatial Tilt Toggle -->
+                    <button id="btn-spatial" onclick="toggleSpatialMode()" title="Toggle 3D Spatial Perspective"
+                        class="p-2.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/40 text-purple-200 transition flex items-center gap-1.5 text-xs font-medium">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5" />
+                        </svg>
+                        <span class="hidden sm:inline" id="spatial-label">3D Space</span>
+                    </button>
+
+                    <!-- Mobile Menu Button -->
+                    <button onclick="toggleMobileMenu()" class="md:hidden p-2.5 rounded-xl bg-slate-800 text-slate-200">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Dropdown Nav -->
+        <div id="mobile-menu" class="hidden md:hidden bg-cyber-900/95 border-b border-cyan-500/20 px-4 py-3 space-y-2">
+            <a href="#music-module" onclick="toggleMobileMenu()" class="block py-2 px-3 rounded-lg hover:bg-slate-800 text-sm">1. Music Industry Revenue</a>
+            <a href="#hoax-module" onclick="toggleMobileMenu()" class="block py-2 px-3 rounded-lg hover:bg-slate-800 text-sm">2. Momo & Blue Whale Fact-Check</a>
+            <a href="#covid-module" onclick="toggleMobileMenu()" class="block py-2 px-3 rounded-lg hover:bg-slate-800 text-sm">3. COVID-19 Timeline & Governance</a>
+            <a href="#law-module" onclick="toggleMobileMenu()" class="block py-2 px-3 rounded-lg hover:bg-slate-800 text-sm">4. Polygamy Jurisdictions & Ethics</a>
+        </div>
+    </header>
+
+    <!-- Main Interactive 3D Stage -->
+    <main id="spatial-stage" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-14">
+
+        <!-- HERO SECTION -->
+        <section class="spatial-card rounded-3xl p-6 sm:p-10 lg:p-12 relative overflow-hidden">
+            <div class="absolute -top-24 -right-24 w-72 h-72 bg-cyan-500/20 rounded-full blur-3xl pointer-events-none"></div>
+            <div class="absolute -bottom-24 -left-24 w-72 h-72 bg-purple-600/20 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="grid lg:grid-cols-12 gap-8 items-center relative z-10">
+                <div class="lg:col-span-7 space-y-5">
+                    <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-400/30 text-cyan-300 text-xs font-semibold tracking-wide">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+                        INTERACTIVE SPATIAL ANALYTICS & VOICE NARRATOR
+                    </div>
+
+                    <h1 class="font-display text-3xl sm:text-5xl font-bold leading-tight text-white">
+                        Global Data Matrix: <span class="bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">Music, History, Health & Law</span>
+                    </h1>
+
+                    <p class="text-slate-300 text-sm sm:text-base leading-relaxed max-w-2xl">
+                        Explore verified global data tables inside a 3D spatial interface. Includes interactive <strong>$100 Music Industry Revenue</strong> splits, verified fact-checks on the <strong>Momo & Blue Whale</strong> viral phenomena, the <strong>COVID-19 pandemic</strong> timeline through democratic recovery, and comparative <strong>polygamy laws & relationship ethics</strong>.
+                    </p>
+
+                    <!-- Hero Action Buttons -->
+                    <div class="flex flex-wrap items-center gap-3 pt-2">
+                        <button onclick="narrateText('Welcome to Nexus VR. I am your interactive voice assistant. Explore the four global data modules below, activate ambient synth music, or switch into stereoscopic VR headset view.')"
+                            class="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/25 transition flex items-center gap-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                            </svg>
+                            Play AI Voice Intro
+                        </button>
+
+                        <button onclick="stopNarration()"
+                            class="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-medium text-sm transition">
+                            Stop Voice
+                        </button>
+
+                        <button onclick="toggleStereoVR(true)"
+                            class="px-5 py-3 rounded-xl bg-purple-600/30 hover:bg-purple-600/50 border border-purple-400/50 text-purple-200 font-semibold text-sm transition flex items-center gap-2">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                            </svg>
+                            Launch VR Headset View
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Interactive Quick-Stats Spatial HUD -->
+                <div class="lg:col-span-5 grid grid-cols-2 gap-3.5">
+                    <div class="p-4 rounded-2xl bg-slate-900/80 border border-cyan-500/25">
+                        <div class="text-xs text-cyan-400 font-mono">MUSIC STREAMING</div>
+                        <div class="text-2xl sm:text-3xl font-display font-bold text-white mt-1">$69.60</div>
+                        <div class="text-xs text-slate-400 mt-1">Out of every $100 global recorded music revenue</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-900/80 border border-purple-500/25">
+                        <div class="text-xs text-purple-400 font-mono">HOAX FACT-CHECK</div>
+                        <div class="text-2xl sm:text-3xl font-display font-bold text-white mt-1">0 Verified</div>
+                        <div class="text-xs text-slate-400 mt-1">Confirmed direct deaths linked to Momo viral hoax</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-900/80 border border-emerald-500/25">
+                        <div class="text-xs text-emerald-400 font-mono">COVID-19 TIMELINE</div>
+                        <div class="text-2xl sm:text-3xl font-display font-bold text-white mt-1">2019–2023</div>
+                        <div class="text-xs text-slate-400 mt-1">Dec 2020 Vaccines • May 2023 WHO PHEIC End</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-900/80 border border-pink-500/25">
+                        <div class="text-xs text-pink-400 font-mono">LEGAL JURISDICTIONS</div>
+                        <div class="text-2xl sm:text-3xl font-display font-bold text-white mt-1">Up to 4</div>
+                        <div class="text-xs text-slate-400 mt-1">Spouses allowed in specific statutory/religious sectors</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- GLOBAL SEARCH & FILTER BAR -->
+        <div class="spatial-card rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="relative w-full sm:w-96">
+                <input type="text" id="global-search" onkeyup="filterTables()" placeholder="Search tables (e.g., Streaming, Momo, 2020, Philippines, Monogamy)..."
+                    class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-cyan-400 focus:outline-none text-sm text-white placeholder-slate-400">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-400">
+                <span>Click any</span>
+                <span class="px-2 py-1 rounded bg-cyan-500/20 text-cyan-300 font-medium">🔊 Listen</span>
+                <span>button for spoken voice summary.</span>
+            </div>
+        </div>
+
+        <!-- =====================================================================
+             MODULE 1: MUSIC INDUSTRY INCOME & REVENUE (PER $100 BREAKDOWN)
+             ===================================================================== -->
+        <section id="music-module" class="spatial-card rounded-3xl p-6 sm:p-8 space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <span class="text-xs font-mono text-cyan-400 uppercase tracking-wider">Module 01 // Global Recorded Music Economics</span>
+                    <h2 class="font-display text-2xl sm:text-3xl font-bold text-white mt-1">Music Industry Income Revenue (Per $100 / 100%)</h2>
+                    <p class="text-sm text-slate-400 mt-1">Based on IFPI Global Music Report benchmarks showing how every $100 of recorded music revenue is distributed across sectors.</p>
+                </div>
+                <button onclick="narrateModule('music')" class="self-start md:self-center px-4 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-xs font-semibold flex items-center gap-2 transition">
+                    <span>🔊 Listen to Module 1</span>
+                </button>
+            </div>
+
+            <!-- Interactive $100 Multiplier Simulator -->
+            <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <label for="revenue-multiplier" class="text-sm font-semibold text-white">Interactive Revenue Calculator (Base: $100 units)</label>
+                    <p class="text-xs text-slate-400">Adjust the total dollar pool to see exact sector payouts dynamically.</p>
+                </div>
+                <div class="flex items-center gap-3 w-full sm:w-auto">
+                    <span class="text-cyan-400 font-bold">$</span>
+                    <input type="number" id="revenue-multiplier" value="100" min="1" max="1000000" oninput="updateMusicTable()"
+                        class="w-32 px-3 py-2 rounded-xl bg-slate-950 border border-cyan-500/40 text-white font-mono text-sm focus:outline-none">
+                    <button onclick="document.getElementById('revenue-multiplier').value=100; updateMusicTable();"
+                        class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300">Reset $100</button>
+                </div>
+            </div>
+
+            <!-- Music Revenue Data Table -->
+            <div class="overflow-x-auto rounded-2xl border border-slate-800">
+                <table class="w-full text-left border-collapse searchable-table">
+                    <thead>
+                        <tr class="bg-slate-900/95 text-xs uppercase font-mono text-cyan-300 border-b border-slate-800">
+                            <th class="py-3.5 px-4">Revenue Sector</th>
+                            <th class="py-3.5 px-4">Share (Out of 100)</th>
+                            <th class="py-3.5 px-4">Calculated Payout</th>
+                            <th class="py-3.5 px-4">Visual Share</th>
+                            <th class="py-3.5 px-4">Key Platforms & Income Sources</th>
+                        </tr>
+                    </thead>
+                    <tbody id="music-table-body" class="divide-y divide-slate-800/80 text-sm">
+                        <!-- Populated via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             MODULE 2: MOMO CHALLENGE & BLUE WHALE CHALLENGE (DEFINITIONS & DATA)
+             ===================================================================== -->
+        <section id="hoax-module" class="spatial-card rounded-3xl p-6 sm:p-8 space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <span class="text-xs font-mono text-purple-400 uppercase tracking-wider">Module 02 // Digital Literacy & Cyber-Hoax Verification</span>
+                    <h2 class="font-display text-2xl sm:text-3xl font-bold text-white mt-1">Momo Challenge & Blue Whale Challenge: Definitions & Yearly Data</h2>
+                    <p class="text-sm text-slate-400 mt-1">Evidence-based definitions and verified public safety records distinguishing viral internet panics from confirmed mortality statistics.</p>
+                </div>
+                <button onclick="narrateModule('hoax')" class="self-start md:self-center px-4 py-2.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-200 text-xs font-semibold flex items-center gap-2 transition">
+                    <span>🔊 Listen to Module 2</span>
+                </button>
+            </div>
+
+            <!-- Definition Cards -->
+            <div class="grid md:grid-cols-2 gap-5">
+                <div class="p-5 rounded-2xl bg-slate-900/75 border border-purple-500/25 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-display font-bold text-lg text-white">Momo Challenge (2018–2019)</h3>
+                        <span class="px-2.5 py-1 rounded-full text-xs bg-amber-500/20 text-amber-300 font-medium">Viral Moral Panic / Hoax</span>
+                    </div>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                        <strong>Definition:</strong> A viral internet hoax and urban legend that spread primarily via WhatsApp, Facebook, and YouTube between mid-2018 and early 2019. It featured a cropped photograph of a sculpture titled <em>"Mother Bird"</em> (created by Japanese artist Keisuke Aiso) and falsely claimed an anonymous controller sent dangerous tasks to children.
+                    </p>
+                    <p class="text-xs text-slate-400">
+                        <strong>Official Consensus:</strong> Law enforcement agencies, child safety charities (NSPCC, Samaritans), and digital forensics researchers confirmed it was a media-amplified hoax with <strong>zero verified deaths</strong> directly caused by the challenge.
+                    </p>
+                </div>
+
+                <div class="p-5 rounded-2xl bg-slate-900/75 border border-cyan-500/25 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-display font-bold text-lg text-white">Blue Whale Challenge (2016–2017)</h3>
+                        <span class="px-2.5 py-1 rounded-full text-xs bg-rose-500/20 text-rose-300 font-medium">Unverified Social Media Phenomenon</span>
+                    </div>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                        <strong>Definition:</strong> A rumored social media phenomenon originating in 2016 on VKontakte (VK) claiming a 50-day series of tasks assigned by online administrators. Sensationalized news reports initially attributed dozens of teen tragedies to the "game."
+                    </p>
+                    <p class="text-xs text-slate-400">
+                        <strong>Official Consensus:</strong> Independent investigations by Radio Free Europe, UNICEF, and fact-checkers found no causal evidence linking a structured "Blue Whale game" to verified mortality clusters, though online predatory grooming and copycat accounts remain monitored cybercrimes.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Yearly Timeline & Verified Mortality Data Table -->
+            <div class="overflow-x-auto rounded-2xl border border-slate-800">
+                <table class="w-full text-left border-collapse searchable-table">
+                    <thead>
+                        <tr class="bg-slate-900/95 text-xs uppercase font-mono text-purple-300 border-b border-slate-800">
+                            <th class="py-3.5 px-4">Phenomenon</th>
+                            <th class="py-3.5 px-4">Year(s) Active</th>
+                            <th class="py-3.5 px-4">Media Rumor Claim</th>
+                            <th class="py-3.5 px-4">Verified Deaths Per Year</th>
+                            <th class="py-3.5 px-4">Factual & Investigative Conclusion</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80 text-sm">
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Blue Whale Challenge</td>
+                            <td class="py-3.5 px-4 font-mono text-cyan-300">2016 – 2017</td>
+                            <td class="py-3.5 px-4 text-slate-300">Sensationalized tabloid claims (130+ unverified rumors)</td>
+                            <td class="py-3.5 px-4 font-bold text-emerald-400">0 Confirmed Direct Cases / Year</td>
+                            <td class="py-3.5 px-4 text-slate-400">Investigations confirmed unrelated tragedies were falsely grouped together by viral posts; copycat scammers arrested for online harassment.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Momo Challenge (Wave 1)</td>
+                            <td class="py-3.5 px-4 font-mono text-cyan-300">2018</td>
+                            <td class="py-3.5 px-4 text-slate-300">WhatsApp forwarding chain rumors in Latin America & Europe</td>
+                            <td class="py-3.5 px-4 font-bold text-emerald-400">0 Verified Deaths (2018)</td>
+                            <td class="py-3.5 px-4 text-slate-400">Police cyber units verified no causal link between any 2018 incident and the Momo WhatsApp account.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Momo Challenge (Wave 2)</td>
+                            <td class="py-3.5 px-4 font-mono text-cyan-300">2019 – Present</td>
+                            <td class="py-3.5 px-4 text-slate-300">False claims of spliced YouTube Kids videos</td>
+                            <td class="py-3.5 px-4 font-bold text-emerald-400">0 Verified Deaths (2019–2026)</td>
+                            <td class="py-3.5 px-4 text-slate-400">YouTube and global cyber-police confirmed zero evidence of spliced Momo clips; classified as a self-perpetuating moral panic.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             MODULE 3: COVID-19 PANDEMIC TIMELINE, DEATHS, VACCINES & DEMOCRACY
+             ===================================================================== -->
+        <section id="covid-module" class="spatial-card rounded-3xl p-6 sm:p-8 space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <span class="text-xs font-mono text-emerald-400 uppercase tracking-wider">Module 03 // Global Public Health & Governance History</span>
+                    <h2 class="font-display text-2xl sm:text-3xl font-bold text-white mt-1">COVID-19 Pandemic: Years, Total Deaths, Vaccines & Democratic Transition</h2>
+                    <p class="text-sm text-slate-400 mt-1">Chronological overview from emergence in late 2019, vaccine rollouts in 2020, emergency wind-down in 2023, to post-pandemic democratic normalization.</p>
+                </div>
+                <button onclick="narrateModule('covid')" class="self-start md:self-center px-4 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold flex items-center gap-2 transition">
+                    <span>🔊 Listen to Module 3</span>
+                </button>
+            </div>
+
+            <!-- Key Pandemic Metrics Cards -->
+            <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <div class="text-xs text-slate-400 font-mono">EMERGENCE & PANDEMIC YEAR</div>
+                    <div class="text-xl font-bold text-white mt-1">Dec 2019 / Mar 2020</div>
+                    <p class="text-xs text-slate-400 mt-1">First detected Dec 2019; WHO declared global pandemic March 11, 2020.</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <div class="text-xs text-slate-400 font-mono">TOTAL GLOBAL DEATHS</div>
+                    <div class="text-xl font-bold text-rose-400 mt-1">~7.1 Million Reported</div>
+                    <p class="text-xs text-slate-400 mt-1">7.1M+ officially confirmed to WHO (~20M+ estimated excess mortality globally).</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <div class="text-xs text-slate-400 font-mono">VACCINE RELEASE YEAR</div>
+                    <div class="text-xl font-bold text-cyan-400 mt-1">December 2020</div>
+                    <p class="text-xs text-slate-400 mt-1">First emergency approvals (Pfizer-BioNTech, Moderna, AstraZeneca, Sinovac) in late 2020; mass rollout 2021.</p>
+                </div>
+                <div class="p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <div class="text-xs text-slate-400 font-mono">EMERGENCY END & DEMOCRACY</div>
+                    <div class="text-xl font-bold text-emerald-400 mt-1">May 2023 – Present</div>
+                    <p class="text-xs text-slate-400 mt-1">WHO ended Global Health Emergency May 5, 2023; emergency powers lifted and full democratic governance restored.</p>
+                </div>
+            </div>
+
+            <!-- COVID-19 Chronological Table -->
+            <div class="overflow-x-auto rounded-2xl border border-slate-800">
+                <table class="w-full text-left border-collapse searchable-table">
+                    <thead>
+                        <tr class="bg-slate-900/95 text-xs uppercase font-mono text-emerald-300 border-b border-slate-800">
+                            <th class="py-3.5 px-4">Phase / Year</th>
+                            <th class="py-3.5 px-4">Epidemiological & Vaccine Milestone</th>
+                            <th class="py-3.5 px-4">Cumulative Global Reported Deaths</th>
+                            <th class="py-3.5 px-4">Governance & Democratic Status</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80 text-sm">
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-mono font-bold text-white">2019 – 2020</td>
+                            <td class="py-3.5 px-4 text-slate-300">SARS-CoV-2 outbreak; lockdowns; first mRNA & viral vector vaccines authorized in Dec 2020.</td>
+                            <td class="py-3.5 px-4 font-mono text-rose-300">~1.9 Million (End of 2020)</td>
+                            <td class="py-3.5 px-4 text-slate-400">Temporary public health emergency decrees, mobility restrictions, and border closures enacted globally.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-mono font-bold text-white">2021 – 2022</td>
+                            <td class="py-3.5 px-4 text-slate-300">Global vaccination campaign (13+ billion doses administered); Delta & Omicron variants.</td>
+                            <td class="py-3.5 px-4 font-mono text-rose-300">~6.7 Million (End of 2022)</td>
+                            <td class="py-3.5 px-4 text-slate-400">Gradual reopening, hybrid elections, parliamentary oversight of emergency powers, and economic stimulus.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-mono font-bold text-white">May 2023</td>
+                            <td class="py-3.5 px-4 text-slate-300">WHO declares COVID-19 is no longer a Public Health Emergency of International Concern (PHEIC).</td>
+                            <td class="py-3.5 px-4 font-mono text-rose-300">~6.9 Million (May 2023)</td>
+                            <td class="py-3.5 px-4 text-slate-400">Formal revocation of pandemic emergency executive powers; full restoration of constitutional & democratic civil liberties.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-mono font-bold text-white">2024 – 2026</td>
+                            <td class="py-3.5 px-4 text-slate-300">Endemic management alongside seasonal flu; updated annual booster formulations available.</td>
+                            <td class="py-3.5 px-4 font-mono text-rose-300">~7.1 Million+ (Cumulative)</td>
+                            <td class="py-3.5 px-4 text-slate-400">Post-pandemic democratic consolidation, global health treaty reforms, and digital public infrastructure.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- =====================================================================
+             MODULE 4: POLYGAMY LAWS BY SECTOR/COUNTRY & RELATIONSHIP BOUNDARIES
+             ===================================================================== -->
+        <section id="law-module" class="spatial-card rounded-3xl p-6 sm:p-8 space-y-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <span class="text-xs font-mono text-pink-400 uppercase tracking-wider">Module 04 // Comparative Family Law & Modern Relationship Ethics</span>
+                    <h2 class="font-display text-2xl sm:text-3xl font-bold text-white mt-1">Polygamy Laws (Up to 4 Spouses by Sector) & Monogamy vs. Polyamory</h2>
+                    <p class="text-sm text-slate-400 mt-1">Legal overview of countries/jurisdictional sectors permitting up to 4 wives under specific personal status laws, alongside relationship boundary choices.</p>
+                </div>
+                <button onclick="narrateModule('law')" class="self-start md:self-center px-4 py-2.5 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/40 text-pink-200 text-xs font-semibold flex items-center gap-2 transition">
+                    <span>🔊 Listen to Module 4</span>
+                </button>
+            </div>
+
+            <!-- Comparative Legal & Relationship Table -->
+            <div class="overflow-x-auto rounded-2xl border border-slate-800">
+                <table class="w-full text-left border-collapse searchable-table">
+                    <thead>
+                        <tr class="bg-slate-900/95 text-xs uppercase font-mono text-pink-300 border-b border-slate-800">
+                            <th class="py-3.5 px-4">Country / Region</th>
+                            <th class="py-3.5 px-4">Legal Sector / Applicability</th>
+                            <th class="py-3.5 px-4">Maximum Spouses</th>
+                            <th class="py-3.5 px-4">Legal Requirements & Conditions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80 text-sm">
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Philippines (BARMM & Muslim Citizens)</td>
+                            <td class="py-3.5 px-4 text-cyan-300">Specific Sector Only (Presidential Decree No. 1083 — Code of Muslim Personal Laws)</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-pink-300">Up to 4 Wives</td>
+                            <td class="py-3.5 px-4 text-slate-400">Applies strictly to Muslim Filipinos; requires financial capability to support equal treatment and Shari'ah court notification. Illegal (bigamy) for non-Muslims under the Civil Code.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Malaysia & Singapore</td>
+                            <td class="py-3.5 px-4 text-cyan-300">Specific Sector Only (Syariah / Administration of Muslim Law Act)</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-pink-300">Up to 4 Wives</td>
+                            <td class="py-3.5 px-4 text-slate-400">Restricted to Muslim citizens; requires strict Syariah Court hearing, proof of financial means, and consultation with existing spouse(s). Strictly monogamous for civil marriages.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">UAE, Saudi Arabia, Qatar, Jordan</td>
+                            <td class="py-3.5 px-4 text-cyan-300">Personal Status Law (Islamic Family Law)</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-pink-300">Up to 4 Wives</td>
+                            <td class="py-3.5 px-4 text-slate-400">Permitted under personal status codes subject to equitable financial maintenance and housing rules; non-Muslim expats follow home-country civil laws.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">Indonesia & Brunei</td>
+                            <td class="py-3.5 px-4 text-cyan-300">Regulated Religious Marriage Law</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-pink-300">Up to 4 Wives</td>
+                            <td class="py-3.5 px-4 text-slate-400">Requires religious court approval and consent from the first wife; civil servants in Indonesia face strict administrative restrictions.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">South Africa & Nigeria (Customary/Northern States)</td>
+                            <td class="py-3.5 px-4 text-cyan-300">Customary Marriage Act / Regional Sharia Law</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-pink-300">Up to 4 (Sharia) / Customary</td>
+                            <td class="py-3.5 px-4 text-slate-400">South Africa's Recognition of Customary Marriages Act allows registered customary polygamy with court-approved property contracts; civil marriages remain strictly monogamous.</td>
+                        </tr>
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-3.5 px-4 font-semibold text-white">USA, EU, UK, Japan, South Korea</td>
+                            <td class="py-3.5 px-4 text-emerald-300">Strictly Monogamous Civil Law</td>
+                            <td class="py-3.5 px-4 font-mono font-bold text-emerald-400">1 Legal Spouse Only</td>
+                            <td class="py-3.5 px-4 text-slate-400">Bigamy/polygamy is legally prohibited across all sectors. Informal dating or consensual non-monogamy has no legal marriage recognition.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Relationship Boundaries & Monogamy vs. Online Polyamory Apps Panel -->
+            <div class="grid md:grid-cols-2 gap-5 pt-2">
+                <div class="p-5 rounded-2xl bg-slate-900/80 border border-emerald-500/30 space-y-2">
+                    <div class="flex items-center gap-2 text-emerald-400 font-display font-bold text-base">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                        </svg>
+                        <span>Committed Monogamy & Personal Boundaries</span>
+                    </div>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                        In civilly monogamous relationships, exclusivity, mutual loyalty, and clear boundaries are foundational. Individuals who value committed monogamy have every right to say <strong>"No" to online polyamory dating apps</strong>, third-party interference, or unfaithful partners who maintain overlapping relationships without consent.
+                    </p>
+                </div>
+
+                <div class="p-5 rounded-2xl bg-slate-900/80 border border-pink-500/30 space-y-2">
+                    <div class="flex items-center gap-2 text-pink-400 font-display font-bold text-base">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                        </svg>
+                        <span>Online Polyamory Apps vs. Infidelity</span>
+                    </div>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                        While modern dating platforms sometimes market "ethical non-monogamy" or polyamory, entering secret side-relationships or overlapping boyfriends/third parties behind a monogamous partner's back is breach of trust—not ethical polyamory. Setting firm digital and relational boundaries protects emotional well-being.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 bg-cyber-950/90 py-8 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+            <div>
+                <span class="font-display font-bold text-slate-200">NEXUS.VR</span> — Interactive Spatial Data Hub (Web Audio, Speech Synthesis & WebGL 3D)
+            </div>
+            <div>
+                Data Sources: IFPI Global Music Report • WHO COVID-19 Dashboard • Comparative Personal Status & Civil Law Records
+            </div>
+        </div>
+    </footer>
+
+    <!-- =========================================================================
+         JAVASCRIPT: 3D WEBGL, VR PARALLAX, WEB AUDIO SYNTH & SPEECH NARRATION
+         ========================================================================= -->
+    <script>
+        /* ---------------------------------------------------------------------
+           1. DATA & INTERACTIVE MUSIC REVENUE TABLE ($100 UNIT CALCULATOR)
+           --------------------------------------------------------------------- */
+        const musicSectors = [
+            {
+                sector: "Paid & Ad-Supported Streaming",
+                share: 69.6,
+                color: "bg-cyan-400",
+                sources: "Spotify, Apple Music, YouTube Music, Amazon Music, TikTok licensing"
+            },
+            {
+                sector: "Physical Formats",
+                share: 16.6,
+                color: "bg-purple-400",
+                sources: "Vinyl LPs, CDs, K-Pop & J-Pop collector editions, cassettes"
+            },
+            {
+                sector: "Performance Rights",
+                share: 9.3,
+                color: "bg-emerald-400",
+                sources: "Radio broadcasts, TV, public venues, bars, restaurants, PRO royalties"
+            },
+            {
+                sector: "Downloads & Other Digital",
+                share: 2.5,
+                color: "bg-amber-400",
+                sources: "iTunes digital tracks, ringtones, permanent digital album downloads"
+            },
+            {
+                sector: "Synchronization (Sync)",
+                share: 2.0,
+                color: "bg-pink-400",
+                sources: "Movies, TV series, video games, commercials, brand trailers"
+            }
+        ];
+
+        function updateMusicTable() {
+            const inputEl = document.getElementById('revenue-multiplier');
+            const pool = Math.max(1, parseFloat(inputEl.value) || 100);
+            const tbody = document.getElementById('music-table-body');
+            tbody.innerHTML = '';
+
+            musicSectors.forEach(item => {
+                const payout = ((item.share / 100) * pool).toFixed(2);
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-800/40 transition";
+                row.innerHTML = `
+                    <td class="py-3.5 px-4 font-semibold text-white">${item.sector}</td>
+                    <td class="py-3.5 px-4 font-mono text-cyan-300 font-bold">${item.share.toFixed(1)} / 100 (${item.share.toFixed(1)}%)</td>
+                    <td class="py-3.5 px-4 font-mono text-emerald-400 font-bold">$${Number(payout).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td>
+                    <td class="py-3.5 px-4 w-44">
+                        <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
+                            <div class="${item.color} h-2.5 rounded-full" style="width: ${item.share}%"></div>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-4 text-slate-400 text-xs sm:text-sm">${item.sources}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        /* ---------------------------------------------------------------------
+           2. GLOBAL TABLE SEARCH FILTER
+           --------------------------------------------------------------------- */
+        function filterTables() {
+            const query = document.getElementById('global-search').value.toLowerCase();
+            const tables = document.querySelectorAll('.searchable-table tbody');
+            tables.forEach(tbody => {
+                const rows = tbody.querySelectorAll('tr');
+                rows.forEach(row => {
+                    const text = row.textContent.toLowerCase();
+                    row.style.display = text.includes(query) ? '' : 'none';
+                });
+            });
+        }
+
+        /* ---------------------------------------------------------------------
+           3. TOAST NOTIFICATION HELPER (NO alert() USED)
+           --------------------------------------------------------------------- */
+        let toastTimeout;
+        function showToast(message) {
+            const box = document.getElementById('toast-box');
+            const msg = document.getElementById('toast-msg');
+            msg.textContent = message;
+            box.classList.remove('translate-y-24', 'opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                box.classList.add('translate-y-24', 'opacity-0');
+            }, 3200);
+        }
+
+        /* ---------------------------------------------------------------------
+           4. WEB AUDIO API: PROCEDURAL AMBIENT SYNTH MUSIC & UI SOUND EFFECTS
+           --------------------------------------------------------------------- */
+        let audioCtx = null;
+        let sfxEnabled = true;
+        let musicPlaying = false;
+        let musicInterval = null;
+        let masterMusicGain = null;
+
+        function initAudioContext() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playSFX(type = 'click') {
+            if (!sfxEnabled) return;
+            try {
+                initAudioContext();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                const now = audioCtx.currentTime;
+                if (type === 'hover') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(780, now + 0.06);
+                    gain.gain.setValueAtTime(0.03, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.start(now);
+                    osc.stop(now + 0.06);
+                } else {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+                    osc.start(now);
+                    osc.stop(now + 0.12);
+                }
+            } catch (e) {
+                console.warn("Audio SFX blocked until user gesture:", e);
+            }
+        }
+
+        function toggleSFX() {
+            sfxEnabled = !sfxEnabled;
+            const btn = document.getElementById('btn-sfx');
+            const label = document.getElementById('sfx-label');
+            if (sfxEnabled) {
+                btn.classList.add('bg-cyan-500/20', 'border-cyan-400/50', 'text-cyan-300');
+                btn.classList.remove('bg-slate-800/80', 'border-slate-700', 'text-slate-400');
+                label.textContent = 'SFX: ON';
+                playSFX('click');
+                showToast('UI Sound Effects Enabled');
+            } else {
+                btn.classList.remove('bg-cyan-500/20', 'border-cyan-400/50', 'text-cyan-300');
+                btn.classList.add('bg-slate-800/80', 'border-slate-700', 'text-slate-400');
+                label.textContent = 'SFX: OFF';
+                showToast('UI Sound Effects Muted');
+            }
+        }
+
+        function toggleAmbientMusic() {
+            initAudioContext();
+            const btn = document.getElementById('btn-music');
+            const label = document.getElementById('music-label');
+
+            if (!musicPlaying) {
+                musicPlaying = true;
+                btn.classList.add('glow-active', 'border-cyan-400');
+                label.textContent = 'Music: ON';
+                showToast('Ambient Cyber-Synth Music Playing');
+
+                masterMusicGain = audioCtx.createGain();
+                masterMusicGain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+                masterMusicGain.connect(audioCtx.destination);
+
+                // Lush ambient pentatonic chord progression
+                const chords = [
+                    [220.00, 261.63, 329.63, 392.00], // Am7
+                    [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                    [130.81, 196.00, 246.94, 293.66], // Cmaj9
+                    [196.00, 246.94, 293.66, 349.23]  // G7
+                ];
+                let step = 0;
+
+                const playChord = () => {
+                    if (!musicPlaying) return;
+                    const chord = chords[step % chords.length];
+                    const now = audioCtx.currentTime;
+                    chord.forEach((freq, idx) => {
+                        const osc = audioCtx.createOscillator();
+                        const noteGain = audioCtx.createGain();
+                        osc.type = idx === 0 ? 'sine' : 'triangle';
+                        osc.frequency.setValueAtTime(freq, now);
+
+                        noteGain.gain.setValueAtTime(0.001, now);
+                        noteGain.gain.linearRampToValueAtTime(0.18 / chord.length, now + 0.8);
+                        noteGain.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
+
+                        osc.connect(noteGain);
+                        noteGain.connect(masterMusicGain);
+                        osc.start(now);
+                        osc.stop(now + 3.9);
+                    });
+                    step++;
+                };
+
+                playChord();
+                musicInterval = setInterval(playChord, 4000);
+            } else {
+                musicPlaying = false;
+                clearInterval(musicInterval);
+                btn.classList.remove('glow-active', 'border-cyan-400');
+                label.textContent = 'Music: OFF';
+                showToast('Ambient Music Stopped');
+            }
+        }
+
+        /* ---------------------------------------------------------------------
+           5. WEB SPEECH API: INTERACTIVE VOICE NARRATOR
+           --------------------------------------------------------------------- */
+        const moduleNarrations = {
+            music: "Module One: Music Industry Income Revenue. Out of every one hundred dollars generated globally in recorded music, Streaming leads at sixty-nine dollars and sixty cents. Physical formats like vinyl and CDs account for sixteen dollars and sixty cents, Performance Rights nine dollars and thirty cents, Digital Downloads two dollars and fifty cents, and Synchronization two dollars.",
+            hoax: "Module Two: Momo Challenge and Blue Whale Challenge Fact-Check. The Momo Challenge of 2018 to 2019 was a viral WhatsApp and social media hoax using a Japanese sculpture image, with zero verified deaths directly caused by it. Similarly, official investigations into the 2016 Blue Whale rumors found zero confirmed direct mortality cases linked to a structured game.",
+            covid: "Module Three: COVID-19 Pandemic Timeline. Detected in December 2019 and declared a pandemic in March 2020, COVID-19 resulted in approximately seven point one million officially reported global deaths. Emergency vaccines were released in December 2020. In May 2023, the World Health Organization ended the global emergency, transitioning countries back to full democratic governance and endemic health management.",
+            law: "Module Four: Comparative Polygamy Laws and Relationship Ethics. In specific legal sectors—such as Presidential Decree 1083 for Muslim Filipinos, Syariah courts in Malaysia and Singapore, and personal status laws in several Middle Eastern nations—up to four wives are legally permitted under strict financial and judicial conditions. Meanwhile, civil laws in the Philippines, US, and Europe remain strictly monogamous, where individuals have every right to reject online polyamory apps and third-party infidelity."
+        };
+
+        function narrateModule(key) {
+            playSFX('click');
+            if (moduleNarrations[key]) {
+                narrateText(moduleNarrations[key]);
+            }
+        }
+
+        function narrateText(text) {
+            if (!('speechSynthesis' in window)) {
+                showToast('Voice synthesis not supported in this browser.');
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 1.02;
+            utterance.pitch = 1.0;
+            window.speechSynthesis.speak(utterance);
+            showToast('🔊 Voice Narrator Speaking...');
+        }
+
+        function stopNarration() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                showToast('Voice Narration Stopped');
+            }
+        }
+
+        /* ---------------------------------------------------------------------
+           6. 3D SPATIAL PERSPECTIVE & STEREOSCOPIC VR HEADSET VIEW
+           --------------------------------------------------------------------- */
+        let spatialActive = false;
+
+        function toggleSpatialMode() {
+            playSFX('click');
+            spatialActive = !spatialActive;
+            document.body.classList.toggle('vr-spatial-active', spatialActive);
+            const label = document.getElementById('spatial-label');
+            label.textContent = spatialActive ? '3D Space: ON' : '3D Space';
+            showToast(spatialActive ? '3D Spatial Parallax Activated' : 'Standard 2D View Restored');
+        }
+
+        // Mouse & Gyroscope Parallax for 3D Spatial Cards
+        document.addEventListener('mousemove', (e) => {
+            if (!spatialActive) return;
+            const xRatio = (e.clientX / window.innerWidth - 0.5) * 8;
+            const yRatio = (e.clientY / window.innerHeight - 0.5) * -8;
+            document.documentElement.style.setProperty('--tilt-y', `${xRatio.toFixed(2)}deg`);
+            document.documentElement.style.setProperty('--tilt-x', `${yRatio.toFixed(2)}deg`);
+        });
+
+        function toggleStereoVR(enable) {
+            playSFX('click');
+            const body = document.body;
+            if (enable) {
+                const stageClone = document.getElementById('spatial-stage').innerHTML;
+                document.getElementById('vr-left-eye').innerHTML = stageClone;
+                document.getElementById('vr-right-eye').innerHTML = stageClone;
+                body.classList.add('vr-stereo-active');
+                showToast('Stereoscopic VR Headset Mode Active');
+            } else {
+                body.classList.remove('vr-stereo-active');
+                showToast('Exited VR Headset Mode');
+            }
+        }
+
+        function toggleMobileMenu() {
+            playSFX('click');
+            document.getElementById('mobile-menu').classList.toggle('hidden');
+        }
+
+        /* ---------------------------------------------------------------------
+           7. THREE.JS 3D CYBER-GRID & FLOATING PARTICLES BACKGROUND
+           --------------------------------------------------------------------- */
+        function initThreeBackground() {
+            const canvas = document.getElementById('webgl-bg');
+            if (!window.THREE || !canvas) return;
+
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 30;
+            camera.position.y = 6;
+
+            const renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            // Cyber Grid Floor
+            const gridHelper = new THREE.GridHelper(140, 45, 0x00f0ff, 0x1e293b);
+            gridHelper.position.y = -10;
+            scene.add(gridHelper);
+
+            // Floating Spatial Data Nodes (Particles)
+            const particleCount = 260;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(particleCount * 3);
+
+            for (let i = 0; i < particleCount * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 100;
+                positions[i + 1] = (Math.random() - 0.5) * 60;
+                positions[i + 2] = (Math.random() - 0.5) * 80;
+            }
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+            const material = new THREE.PointsMaterial({
+                color: 0x00f0ff,
+                size: 0.35,
+                transparent: true,
+                opacity: 0.75
+            });
+
+            const particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+
+            // Wireframe Torus Knot Hologram
+            const torusGeo = new THREE.TorusKnotGeometry(6, 1.4, 80, 12);
+            const torusMat = new THREE.MeshBasicMaterial({
+                color: 0x9d4edd,
+                wireframe: true,
+                transparent: true,
+                opacity: 0.12
+            });
+            const torus = new THREE.Mesh(torusGeo, torusMat);
+            torus.position.set(16, 4, -15);
+            scene.add(torus);
+
+            let mouseX = 0;
+            let mouseY = 0;
+            document.addEventListener('mousemove', (event) => {
+                mouseX = (event.clientX / window.innerWidth - 0.5) * 4;
+                mouseY = (event.clientY / window.innerHeight - 0.5) * 2;
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            function animate() {
+                requestAnimationFrame(animate);
+                particles.rotation.y += 0.0012;
+                torus.rotation.x += 0.003;
+                torus.rotation.y += 0.004;
+                gridHelper.position.z = (Date.now() * 0.004) % 3.1;
+
+                camera.position.x += (mouseX - camera.position.x) * 0.04;
+                camera.position.y += ((6 - mouseY) - camera.position.y) * 0.04;
+                camera.lookAt(0, 0, 0);
+
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
+
+        // Initialize all components on window load
+        window.onload = function () {
+            updateMusicTable();
+            initThreeBackground();
+
+            // Attach subtle hover SFX to interactive buttons
+            document.querySelectorAll('button, a').forEach(el => {
+                el.addEventListener('mouseenter', () => playSFX('hover'));
+            });
+        };
+    </script>
+</body>
+</html>
